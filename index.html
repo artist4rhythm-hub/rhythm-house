@@ -216,6 +216,16 @@ label{font-size:13px;color:var(--dim);display:block;margin-bottom:8px}
 /* ---------- 회원 카드 · 레슨 기록 ---------- */
 .memcard{display:block;width:100%;text-align:left;margin-bottom:11px;cursor:pointer}
 .memcard:active{background:var(--surf2)}
+.chip.ver{font-family:var(--f-head);color:var(--mute);border-style:dashed}
+.topbar .chip{white-space:nowrap;flex:none}
+@media(max-width:430px){ .chip.ver .vd{display:none} }
+.chip.ver.new{color:#FFF6EC;background:#2B4A33;border:1px solid #4F8A5C}
+.lnote{margin:-2px 0 9px;padding:10px 12px;border-radius:11px;background:var(--deep);
+  border:1px solid var(--line-soft);font-size:13px;line-height:1.65}
+.lnote .stg{display:inline-flex;height:20px;align-items:center;padding:0 8px;border-radius:10px;
+  background:#2B2518;border:1px solid #8A7442;color:#E3CFA6;font-size:11px;margin-right:6px}
+.lnote .k{color:var(--mute);font-size:11.5px;margin-right:4px}
+.lnote .priv{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);color:#C9B48A}
 .chip.paid{background:#1C3326;border-color:#2F5A3E;color:#9FD2A8}
 .chip.free{background:#1B2A3C;border-color:#2E4661;color:#8FB0D4}
 .chip.unpaid{border-color:#5A2A26;color:var(--red-l)}
@@ -517,6 +527,7 @@ a{color:var(--red-l)}
     <img src="logo.png" alt="">
     <div class="wordmark">Rhythm House</div>
     <div class="spacer"></div>
+    <button class="chip ver" id="tagVer" title="업데이트 내역"></button>
     <span class="chip on hide" id="tagAdmin">관리자</span>
     <button class="chip" id="btnLogout">로그아웃</button>
   </div>
@@ -577,7 +588,17 @@ const LESSON_TERM    = 4;   // 한 기수에 들어가는 레슨 횟수
 const BOOK_AHEAD_DAYS = 14; // 예약 가능 기간
 const LESSON_QUOTA    = 4;  // 월 기본 레슨 횟수
 const LESSON_FEE      = 100000; // 월 기본 레슨비
-const APP_VERSION     = 'v25 · 2026-11-05';   // 화면 아래에 표시된다
+const APP_VERSION     = 'v26 · 2026-11-05';
+/** 업데이트 내역 — 위쪽 버전 표시를 누르면 보인다 (최신이 맨 위) */
+const CHANGELOG = [
+  ['v26','2026-11-05',['레슨 기록에 진도 단계 · 오늘 배운 것 · 연습 과제 · 강사 메모','회원 상세와 회원 화면에서 레슨 기록 보기','위쪽 버전 표시 · 업데이트 내역']],
+  ['v25','2026-11-05',['폰 로그인 하얀 화면 문제 해결','내 연습 시각을 시·분 따로 고르기']],
+  ['v24','2026-10-20',['구글 캘린더 실시간 연동 (관리자)']],
+  ['v23','2026-10-18',['관리자 내 연습 분 단위 기록 · 통계 맨 위 내 연습']],
+  ['v22','2026-10-15',['회원 홈 맨 위 안내 서랍']],
+  ['v21','2026-10-14',['현황판 로고를 누르면 쉬는 화면 미리보기']],
+  ['v20','2026-10-14',['현황판 화면 보호 · 쉬는 화면']]
+];   // 화면 아래에 표시된다
 
 /* ===================== 상태 ===================== */
 let ME = null;              // 내 회원 문서
@@ -886,6 +907,7 @@ onAuthStateChanged(auth, async (user)=>{
   );
   // 로그인 기록 (창 하나에 한 번) + 접속 중 신호
   logLoginOnce();
+  verChip();
   beat();
   beatTimer = setInterval(beat, 60000);
   // 앱 설정 — 주차 중계 서버 주소
@@ -1079,6 +1101,7 @@ function monthKey(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1); }
 
 /** (관리자) 한 회원의 레슨 기록과 예약을 통째로 구독한다 */
 function subscribeMember(mid){
+  subscribeNotes(mid);
   if(unsubMbLessons)  unsubMbLessons();
   if(unsubMbBookings) unsubMbBookings();
   mbLessons = []; mbBookings = [];
@@ -1238,6 +1261,9 @@ function lessonCard(){
           '최근 '+esc(fmtDate(done[done.length-1].date))+
           (done[done.length-1].time ? ' '+esc(done[done.length-1].time) : '')+' 완료</div>'
       : '')+
+    (()=>{ const last = myLessons.slice().sort(byLessonDate).reverse()[0];
+           return last && (last.stage || last.memo || last.homework)
+             ? '<div style="margin-top:11px">'+lessonNoteHTML(last,false)+'</div>' : ''; })()+
     '<div class="row" style="margin-top:12px;padding-top:11px;border-top:1px solid var(--line-soft)">'+
       '<div class="sub">'+term+'기 레슨비</div><div class="spacer"></div>'+
       '<div class="sub" style="color:'+(pay?'#9FD2A8':'var(--mute)')+'">'+
@@ -1503,13 +1529,18 @@ function renderMe(){
     '</div>'+
     '<div class="sec"><span>레슨 기록</span><span class="muted">'+myLessons.length+'회</span></div>'+
     (myLessons.length
-      ? myLessons.slice().reverse().slice(0,8).map(x=>
+      ? (latestStage(myLessons)
+          ? '<div class="card flat" style="padding:12px 14px;margin-bottom:8px"><span class="sub">지금 진도</span> '+
+            '<span class="lnote" style="display:inline;padding:0;border:0;background:none"><span class="stg">'+esc(latestStage(myLessons))+'</span></span></div>' : '')+
+        myLessons.slice().reverse().slice(0,8).map(x=>
           '<div class="card flat" style="padding:12px 14px;margin-bottom:8px">'+
             '<div class="row">'+
               '<div style="width:4px;height:28px;border-radius:2px;background:#C9A961"></div>'+
               '<div style="flex:1;font-size:14px">'+fmtDate(x.date)+(x.time?' '+esc(x.time):'')+'</div>'+
               '<div class="sub muted">'+(x.grantedHours?'연습권 '+x.grantedHours+'시간':'')+'</div>'+
-            '</div></div>').join('')
+            '</div>'+
+            (lessonNoteHTML(x,false) ? '<div style="margin-top:9px">'+lessonNoteHTML(x,false)+'</div>' : '')+
+          '</div>').join('')
       : '<div class="empty">아직 레슨 기록이 없어요</div>')+
     '</div><div>'+
     '<div class="sec" style="margin-top:0">지난 연습</div>'+
@@ -2295,6 +2326,70 @@ if(/KAKAOTALK/i.test(navigator.userAgent || '')){
   if(!jumped) setTimeout(openExternal, 400);
 }
 
+/* ===================== 버전 표시 · 업데이트 내역 ===================== */
+function verChip(){
+  const el = document.getElementById('tagVer');
+  if(!el) return;
+  const v = APP_VERSION.split(' ')[0];
+  let seen = '';
+  try{ seen = localStorage.getItem('rh-seen-ver') || ''; }catch(_){}
+  const isNew = seen && seen !== v;
+  el.innerHTML = esc(v) + '<span class="vd"> · ' + esc(APP_VERSION.split('· ')[1].slice(5).replace('-','/')) + '</span>';
+  el.classList.toggle('new', !!isNew);
+  el.onclick = showChangelog;
+  if(isNew) toast(v+'로 업데이트됐어요 · 위쪽 버전을 누르면 바뀐 점이 보여요');
+  if(!seen){ try{ localStorage.setItem('rh-seen-ver', v); }catch(_){} }
+}
+function showChangelog(){
+  const v = APP_VERSION.split(' ')[0];
+  try{ localStorage.setItem('rh-seen-ver', v); }catch(_){}
+  document.getElementById('tagVer').classList.remove('new');
+  info({ title:'지금 버전 '+APP_VERSION,
+    body: CHANGELOG.map(([ver,date,items])=>
+      '<div style="margin-top:12px"><b'+(ver===v?' style="color:#9FD2A8"':'')+'>'+ver+'</b> '+
+      '<span class="muted" style="font-size:12px">'+date+'</span>'+
+      '<div style="font-size:13px;line-height:1.7;margin-top:3px">· '+items.map(esc).join('<br>· ')+'</div></div>'
+    ).join('')+
+    '<div class="muted" style="font-size:12px;margin-top:14px">버전이 안 바뀌면 앱을 완전히 껐다 켜거나 ⌘+Shift+R</div>' });
+}
+
+/* ===================== 레슨 기록 — 진도 · 배운 것 · 과제 · 강사 메모 =====================
+   lessons 문서 : stage(진도 단계) · memo(오늘 배운 것) · homework(연습 과제) → 회원·학부모도 봄
+   lessonNotes/{레슨ID} : text(강사 전용 메모) → 관리자만 (보안 규칙으로 막는다) */
+const STAGE_PRESETS = [
+  '1단계 · 자세 · 스틱 · 기본 8비트',
+  '2단계 · 16비트 · 기본 필인',
+  '3단계 · 셔플 · 하프타임 · 다이내믹',
+  '4단계 · 곡 연주 · 악보 읽기',
+  '5단계 · 응용 · 즉흥 · 합주'
+];
+let mbNotes = {};          // (관리자) 지금 보는 회원의 강사 메모 { 레슨ID: text }
+let unsubMbNotes = null;
+function subscribeNotes(mid){
+  if(unsubMbNotes){ unsubMbNotes(); unsubMbNotes = null; }
+  mbNotes = {};
+  if(!isAdmin()) return;
+  unsubMbNotes = onSnapshot(query(collection(db,'lessonNotes'), where('memberId','==',mid)),
+    s=>{ mbNotes = {}; s.docs.forEach(d=>{ mbNotes[d.id] = d.data().text || ''; });
+         if(page==='member') renderMemberDetail(); },
+    ()=>{});
+}
+/** 레슨 한 건의 내용 상자 (priv=true면 강사 메모까지) */
+function lessonNoteHTML(x, priv){
+  const has = x.stage || x.memo || x.homework || (priv && mbNotes[x.id]);
+  if(!has) return '';
+  return '<div class="lnote">'+
+    (x.stage ? '<span class="stg">'+esc(x.stage)+'</span>' : '')+
+    (x.memo ? '<div style="margin-top:'+(x.stage?'6':'0')+'px"><span class="k">배운 것</span>'+esc(x.memo)+'</div>' : '')+
+    (x.homework ? '<div><span class="k">연습 과제</span>'+esc(x.homework)+'</div>' : '')+
+    (priv && mbNotes[x.id] ? '<div class="priv">🔒 '+esc(mbNotes[x.id])+'</div>' : '')+
+  '</div>';
+}
+function latestStage(list){
+  const l = list.slice().sort(byLessonDate).reverse().find(x=> x.stage);
+  return l ? l.stage : '';
+}
+
 /* ===================== 관리자 · 내 연습 (분 단위) =====================
    연습실은 1시간 칸으로 잡되, 실제 연습 시간은 분 단위로 적어 둔다.
    22:10~23:40 → 22시·23시 두 칸을 잡고, 칸마다 그 안에서 연습한 분(50분·40분)을 남긴다.
@@ -2988,10 +3083,12 @@ function won(n){ return Number(n||0).toLocaleString('ko-KR')+'원'; }
 
 function lessonRow(x){
   const t = x.time ? ' '+x.time : '';
+  const empty = !(x.stage || x.memo || x.homework || mbNotes[x.id]);
   return '<button class="lrow" data-act="lessonEdit" data-id="'+x.id+'">'+
     '<span class="d">'+fmtDate(x.date)+t+'</span>'+
     '<span class="n">'+(x.grantedHours ? '연습권 '+x.grantedHours+'시간' : '기록만')+'</span>'+
-    '<span class="go">수정</span></button>';
+    '<span class="go">'+(empty ? '내용 쓰기' : '수정')+'</span></button>'+
+    lessonNoteHTML(x, true);
 }
 function mbBookingRow(b, future){
   const r = roomOf(b.roomId);
@@ -3683,8 +3780,18 @@ function lessonForm(x){
           '<div class="sub muted" style="font-size:11px;margin-top:7px;line-height:1.6">'+
             '보통은 그대로 두시면 됩니다. '+quota+'회를 채우면 다음 기수가 열려요.<br>'+
             '중간에 끊고 싶을 때만 다음 기수로 바꾸세요.</div></div>'+
-        '<div><label for="lsNote">메모 (선택)</label>'+
-          '<input id="lsNote" value="'+esc(isNew?'':(x.memo||''))+'" placeholder="진도·특이사항"></div>'+
+        '<div><label for="lsStage">진도 단계</label>'+
+          '<input id="lsStage" list="lsStages" value="'+esc(isNew ? latestStage(mbLessons) : (x.stage||''))+'" placeholder="고르거나 직접 쓰기">'+
+          '<datalist id="lsStages">'+
+            Array.from(new Set(STAGE_PRESETS.concat(mbLessons.map(l=>l.stage).filter(Boolean))))
+              .map(v=>'<option value="'+esc(v)+'">').join('')+
+          '</datalist></div>'+
+        '<div><label for="lsNote">오늘 배운 것 <span class="muted">· 회원·학부모도 봐요</span></label>'+
+          '<textarea id="lsNote" rows="3" placeholder="예) 16비트 하이햇 · 필인 2마디 · 곡 A 1절">'+esc(isNew?'':(x.memo||''))+'</textarea></div>'+
+        '<div><label for="lsHome">다음 시간까지 연습 과제 <span class="muted">· 회원·학부모도 봐요</span></label>'+
+          '<textarea id="lsHome" rows="2" placeholder="예) 메트로놈 80으로 16비트 5분씩">'+esc(isNew?'':(x.homework||''))+'</textarea></div>'+
+        '<div><label for="lsPriv">🔒 강사 메모 <span class="muted">· 관리자만 봐요</span></label>'+
+          '<textarea id="lsPriv" rows="2" placeholder="성향 · 주의할 점 · 다음 계획">'+esc(isNew?'':(mbNotes[x.id]||''))+'</textarea></div>'+
         (isNew
           ? '<label class="chk"><input type="checkbox" id="lsGrant"'+
             (defDate===ymd(now)?' checked':'')+'>'+
@@ -3716,7 +3823,9 @@ function lessonForm(x){
       body: fmtDate(x.date)+(x.time?' '+x.time:'')+'<br><br>'+
             '<span class="muted">이미 지급한 연습권은 그대로 남습니다.</span>',
       ok:'삭제', onOk: async ()=>{
-        try{ await deleteDoc(doc(db,'lessons',x.id)); toast('기록을 지웠어요'); }
+        try{ await deleteDoc(doc(db,'lessons',x.id));
+             if(mbNotes[x.id]) await deleteDoc(doc(db,'lessonNotes',x.id));
+             toast('기록을 지웠어요'); }
         catch(e){ console.error(e); toast('삭제에 실패했어요'); }
       }});
   };
@@ -3726,22 +3835,31 @@ function lessonForm(x){
     const time  = host.querySelector('#lsTime').value;
     const term  = Number(host.querySelector('#lsTerm').value) || defTerm;
     const memo  = host.querySelector('#lsNote').value.trim();
+    const stage = host.querySelector('#lsStage').value.trim();
+    const homework = host.querySelector('#lsHome').value.trim();
+    const priv  = host.querySelector('#lsPriv').value.trim();
+    const saveNote = async (id)=>{
+      if(priv) await setDoc(doc(db,'lessonNotes',id), { memberId:(m.mid||m.key), text:priv, updatedAt: serverTimestamp() });
+      else if(mbNotes[id]) await deleteDoc(doc(db,'lessonNotes',id));
+    };
     if(!date){ toast('날짜를 입력해 주세요'); return; }
     const grant = isNew && host.querySelector('#lsGrant').checked;
     closeModal();
     try{
       if(isNew){
-        await addDoc(collection(db,'lessons'), {
+        const ref = await addDoc(collection(db,'lessons'), {
           memberId: (m.mid||m.key), memberName: m.name||'',
-          date, time: time||'', term, memo,
+          date, time: time||'', term, memo, stage, homework,
           grantedHours: grant ? give : 0,
           note: grant ? '주 '+give+'시간 지급' : '기록만',
           createdAt: serverTimestamp()
         });
+        if(ref && ref.id) await saveNote(ref.id);
         if(grant) await grantCredits(m);
         toast(term+'기 '+(grant ? '레슨 완료 · 연습권 지급' : '레슨 기록을 남겼어요')); 
       } else {
-        await updateDoc(doc(db,'lessons',x.id), { date, time: time||'', term, memo });
+        await updateDoc(doc(db,'lessons',x.id), { date, time: time||'', term, memo, stage, homework });
+        await saveNote(x.id);
         toast('기록을 수정했어요');
       }
     }catch(e){ console.error(e); toast('저장에 실패했어요'); }
