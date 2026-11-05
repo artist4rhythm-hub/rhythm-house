@@ -551,7 +551,10 @@ import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection,
 /* ===================== 설정 ===================== */
 const firebaseConfig = {
   apiKey: "AIzaSyC9YZ4q5H59qChiYDXgGBQSGb-SeEtoE30",
-  authDomain: "rhythm-house-cc90c.firebaseapp.com",
+  // 구글 로그인 창을 우리 주소(github.io) 안에서 연다.
+  // 폰 홈 화면 앱에서 firebaseapp.com 창이 "missing initial state"로 멈추던 문제를 막는다.
+  // 로그인 도우미 파일은 __/auth/ 폴더에 들어 있다.
+  authDomain: "artist4rhythm-hub.github.io/rhythm-house",
   projectId: "rhythm-house-cc90c",
   storageBucket: "rhythm-house-cc90c.firebasestorage.app",
   messagingSenderId: "417316021673",
@@ -574,7 +577,7 @@ const LESSON_TERM    = 4;   // 한 기수에 들어가는 레슨 횟수
 const BOOK_AHEAD_DAYS = 14; // 예약 가능 기간
 const LESSON_QUOTA    = 4;  // 월 기본 레슨 횟수
 const LESSON_FEE      = 100000; // 월 기본 레슨비
-const APP_VERSION     = 'v24 · 2026-10-20';   // 화면 아래에 표시된다
+const APP_VERSION     = 'v25 · 2026-11-05';   // 화면 아래에 표시된다
 
 /* ===================== 상태 ===================== */
 let ME = null;              // 내 회원 문서
@@ -2298,6 +2301,16 @@ if(/KAKAOTALK/i.test(navigator.userAgent || '')){
    같은 연습에서 잡은 칸들은 sess 로 묶인다. 통계는 이 분을 더해서 센다. */
 
 function hmToMin(t){ const [h,m] = String(t||'').split(':').map(Number); return (h||0)*60 + (m||0); }
+/** 시 · 분을 따로 고르는 칸 — 오전/오후 헷갈림 없이 24시간제로, 분은 1분 단위 */
+function hmPicker(id, val, maxH){
+  const [h,m] = String(val||'0:0').split(':').map(Number);
+  let hs = '', ms = '';
+  for(let i=0;i<=maxH;i++) hs += '<option value="'+i+'"'+(i===h?' selected':'')+'>'+pad(i)+'시</option>';
+  for(let i=0;i<60;i++)    ms += '<option value="'+i+'"'+(i===m?' selected':'')+'>'+pad(i)+'분</option>';
+  return '<div class="row" style="gap:6px">'+
+    '<select id="'+id+'H" style="flex:1;padding:0 8px">'+hs+'</select>'+
+    '<select id="'+id+'M" style="flex:1;padding:0 8px">'+ms+'</select></div>';
+}
 function myPracticeForm(init, b){
   // b가 있으면 이미 잡아둔 내 연습을 고친다
   let sessDocs = [];
@@ -2325,8 +2338,8 @@ function myPracticeForm(init, b){
           '<div style="flex:1.2"><label for="pfDate">날짜</label><input id="pfDate" type="date" value="'+init.date+'"></div>'+
         '</div>'+
         '<div class="row" style="gap:9px">'+
-          '<div style="flex:1"><label for="pfStart">시작</label><input id="pfStart" type="time" step="300" value="'+init.start+'"></div>'+
-          '<div style="flex:1"><label for="pfEnd">끝</label><input id="pfEnd" type="'+(init.end==='24:00'?'text':'time')+'" step="300" value="'+init.end+'"></div>'+
+          '<div style="flex:1"><label>시작</label>'+hmPicker('pfS', init.start, 23)+'</div>'+
+          '<div style="flex:1"><label>끝</label>'+hmPicker('pfE', init.end, 24)+'</div>'+
         '</div>'+
         '<div class="pf-sum" id="pfSum"></div>'+
         '<div class="row" style="gap:9px;margin-top:6px">'+
@@ -2338,9 +2351,12 @@ function myPracticeForm(init, b){
 
   const $ = id=> host.querySelector(id);
   const read = ()=>{
-    const s = hmToMin($('#pfStart').value), e = hmToMin($('#pfEnd').value);
+    const sH = Number($('#pfSH').value), sM = Number($('#pfSM').value);
+    let   eH = Number($('#pfEH').value), eM = Number($('#pfEM').value);
+    if(eH === 24) eM = 0;                       // 24시는 24:00 뿐
+    const s = sH*60 + sM, e = eH*60 + eM;
     return { room:$('#pfRoom').value, date:$('#pfDate').value, s, e,
-             startAt:$('#pfStart').value, endAt:$('#pfEnd').value };
+             startAt: pad(sH)+':'+pad(sM), endAt: pad(eH)+':'+pad(eM) };
   };
   const plan = v=>{
     const hours = [];
@@ -2355,7 +2371,18 @@ function myPracticeForm(init, b){
       '연습실 <b>'+pad(pl[0].h)+':00 – '+(pl[pl.length-1].h===23?'24':pad(pl[pl.length-1].h+1))+':00</b> ('+pl.length+'칸) 확보<br>'+
       '실제 연습 <b>'+fmtHM(v.e - v.s)+'</b> → 통계에 이만큼 들어가요';
   };
-  ['#pfStart','#pfEnd','#pfRoom','#pfDate'].forEach(id=> $(id).oninput = show);
+  // 시작을 끝보다 늦게 바꾸면 끝을 1시간 뒤로 밀어 준다
+  const bump = ()=>{
+    const v = read();
+    if(v.e <= v.s){
+      const ne = Math.min(1440, v.s + 60);
+      $('#pfEH').value = String(Math.floor(ne/60));
+      $('#pfEM').value = String(ne % 60);
+    }
+    show();
+  };
+  ['#pfSH','#pfSM'].forEach(id=> $(id).onchange = bump);
+  ['#pfEH','#pfEM','#pfRoom','#pfDate'].forEach(id=> { $(id).onchange = show; $(id).oninput = show; });
   show();
   $('#pfCancel').onclick = closeModal;
 

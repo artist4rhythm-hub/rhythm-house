@@ -1,7 +1,7 @@
 // 리듬 하우스 서비스 워커
 // 앱 껍데기만 캐시하고, 예약 데이터(Firebase)는 항상 네트워크에서 가져옵니다.
 
-const CACHE = 'rhythm-house-v24';
+const CACHE = 'rhythm-house-v25';
 const SHELL = ['./index.html', './board.html', './manifest.json', './logo.png',
                './icon-192.png', './icon-512.png'];
 
@@ -24,6 +24,7 @@ self.addEventListener('fetch', e => {
   // Firebase·구글·CDN 요청은 건드리지 않는다 (실시간 데이터 유지)
   if (url.origin !== location.origin) return;
   if (e.request.method !== 'GET') return;
+  if (url.pathname.includes('/__/')) return;   // 구글 로그인 도우미는 캐시하지 않는다
 
   // 네트워크 우선, 실패하면 캐시 (오프라인 대비)
   e.respondWith(
