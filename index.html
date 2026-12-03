@@ -204,6 +204,7 @@ label{font-size:13px;color:var(--dim);display:block;margin-bottom:8px}
 /* 칸마다 왼쪽 모서리에 연습실 색을 남겨 어느 칸이 어느 방인지 늘 보이게 한다 */
 .wc.rb{box-shadow:inset 2px 0 0 rgba(92,130,173,.85)}
 .wc.rw{box-shadow:inset 2px 0 0 rgba(227,207,166,.75)}
+.wc.rs{box-shadow:inset 2px 0 0 rgba(176,138,214,.8)}
 .wc.past{background:#101B27}
 .wc.taken{background:#3A5A80}
 .wc.mine{background:var(--red)}
@@ -354,6 +355,10 @@ textarea:focus{outline:none;border-color:var(--black-room)}
 .mrow .track i{display:block;height:100%;border-radius:3px;background:var(--black-room)}
 .mrow .track i.top{background:var(--red)}
 
+.plates .plate{display:inline-flex;align-items:center;margin:0 6px 6px 0;border:1px solid var(--line);
+  border-radius:12px;background:var(--deep);overflow:hidden}
+.plates .plate button{height:36px;padding:0 11px;font-size:14.5px;letter-spacing:.5px;color:var(--cream)}
+.plates .plate button.x{padding:0 10px;color:var(--mute);border-left:1px solid var(--line);font-size:12px}
 .xdel{width:26px;height:26px;border-radius:8px;border:1px solid var(--line);color:var(--mute);
   font-size:12px;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;flex:none}
 .xdel:hover{color:var(--red-l);border-color:#5A2A26}
@@ -578,8 +583,12 @@ const db   = getFirestore(app);
 /* ===================== 운영 규칙 ===================== */
 const ROOMS = [
   { id:'black', name:'블랙룸',   color:'#5C82AD', fill:'#3E5F82', ink:'#F3E7D2' },
-  { id:'white', name:'화이트룸', color:'#E3CFA6', fill:'#E3CFA6', ink:'#0B1A2A' }
+  { id:'white', name:'화이트룸', color:'#E3CFA6', fill:'#E3CFA6', ink:'#0B1A2A' },
+  // 2층 복층 합주(녹음)실 — 지금은 관리자만 보고 잡는다. 회원 화면 · 입구 현황판에는 안 나온다
+  { id:'studio', name:'복층 합주실', short:'합주실', color:'#B08AD6', fill:'#5B4378', ink:'#F3E7D2', adminOnly:true }
 ];
+/** 지금 사람이 볼 수 있는 연습실 */
+function roomsFor(){ return isAdmin() ? ROOMS : ROOMS.filter(r=> !r.adminOnly); }
 const CANCEL_LIMIT_H = 3;   // 예약 시각 3시간 전까지만 취소·변경
 const CREDIT_DAYS    = 7;   // 연습권 유효기간
 const TIER_BASE      = 3;   // 기본 주 3시간
@@ -588,9 +597,10 @@ const LESSON_TERM    = 4;   // 한 기수에 들어가는 레슨 횟수
 const BOOK_AHEAD_DAYS = 14; // 예약 가능 기간
 const LESSON_QUOTA    = 4;  // 월 기본 레슨 횟수
 const LESSON_FEE      = 100000; // 월 기본 레슨비
-const APP_VERSION     = 'v26 · 2026-11-05';
+const APP_VERSION     = 'v27 · 2026-12-03';
 /** 업데이트 내역 — 위쪽 버전 표시를 누르면 보인다 (최신이 맨 위) */
 const CHANGELOG = [
+  ['v27','2026-12-03',['레슨 시작을 10분 단위로 · 길이 30~60분','주차 등록 때 내가 쓴 차량번호 목록','기록을 주 단위로 보기','복층 합주(녹음)실 추가 (관리자 전용)','폰·패드·PC 화면 배치 다듬기']],
   ['v26','2026-11-05',['레슨 기록에 진도 단계 · 오늘 배운 것 · 연습 과제 · 강사 메모','회원 상세와 회원 화면에서 레슨 기록 보기','위쪽 버전 표시 · 업데이트 내역']],
   ['v25','2026-11-05',['폰 로그인 하얀 화면 문제 해결','내 연습 시각을 시·분 따로 고르기']],
   ['v24','2026-10-20',['구글 캘린더 실시간 연동 (관리자)']],
@@ -639,6 +649,7 @@ let parkDay    = [];        // (관리자) 현황에서 보는 날의 주차 등
 let parkBusy   = false;     // 등록 요청이 날아가는 중
 let unsubConfig = null, unsubParkMine = null, unsubParkDay = null;
 let monDay     = '';        // (관리자) 기록 화면이 보는 날
+let monMode    = 'day';     // day | week
 let monFilter  = 'all';     // all | book | cancel | login | park
 let actDay     = [];        // 그날의 활동 기록
 let parkMon    = [];        // 그날의 주차 기록 (기록 화면용)
@@ -1313,7 +1324,7 @@ function weekGrid(){
   const head = '<div class="wkhead"><div class="corner"></div>'+
     days.map(x=>'<button class="cell'+(x.s===todayS?' on':'')+'" data-act="wkDay" data-d="'+x.s+'">'+
       x.w+'<b>'+x.d+'</b>'+
-      '<span class="rooms">'+ROOMS.map(r=>'<i style="background:'+r.color+'"></i>').join('')+'</span>'+
+      '<span class="rooms">'+roomsFor().map(r=>'<i style="background:'+r.color+'"></i>').join('')+'</span>'+
     '</button>').join('')+'</div>';
 
   const hours = [];
@@ -1322,9 +1333,9 @@ function weekGrid(){
   const cols = days.map(x=>{
     const rows = [];
     for(let h=0; h<24; h++){
-      const segs = ROOMS.map((r,ri)=>{
+      const segs = roomsFor().map((r,ri)=>{
         const b = weekBookings.find(y=>y.roomId===r.id && y.date===x.s && y.hour===h);
-        let cls = 'wc ' + (ri===0 ? 'rb' : 'rw');
+        let cls = 'wc ' + (r.id==='black' ? 'rb' : r.id==='white' ? 'rw' : 'rs');
         if(b){
           const isMine = b.memberId === myMid();
           if(admin){
@@ -1365,7 +1376,7 @@ function weekNav(){
       '<button class="btn sm" data-act="wkShift" data-n="1">›</button>'+
       '<button class="btn sm" data-act="wkNow">이번 주</button>'+
     '</div>'+
-    '<div class="sec"><span>'+ROOMS.map(r=>
+    '<div class="sec"><span>'+roomsFor().map(r=>
         '<b style="color:'+r.color+';font-weight:400">'+r.name+'</b>').join(' · ')+'</span>'+
       '<span class="muted">날짜를 누르면 그날로</span></div>';
 }
@@ -1461,7 +1472,7 @@ function dayRoomsHTML(){
 
   const rows = [];
   for(let h=0; h<24; h++){
-    const tds = ROOMS.map(r=>{
+    const tds = roomsFor().map(r=>{
       const b = dayBookings.find(x=> x.roomId===r.id && x.hour===h);
       const past = slotTime(selDate,h) <= now;
       let cls='cell2', st='가능', attr='';
@@ -1503,9 +1514,9 @@ function dayRoomsHTML(){
 
   return '<div class="sec"><span>'+fmtDate(selDate)+'</span>'+
       '<span class="muted">1회 1시간</span></div>'+
-    '<div class="rooms2">'+
+    '<div class="rooms2" style="grid-template-columns:34px repeat('+roomsFor().length+',minmax(0,1fr))">'+
       '<div></div>'+
-      ROOMS.map(r=>'<div class="rh" style="background:'+r.fill+';color:'+r.ink+'">'+
+      roomsFor().map(r=>'<div class="rh" style="background:'+r.fill+';color:'+r.ink+'">'+
         r.name+'</div>').join('')+
       rows.join('')+
     '</div>'+
@@ -1593,7 +1604,7 @@ function renderToday(){
   for(let h=0; h<24; h+=2)
     labels.push('<div class="hlabel" style="top:'+(h*HOUR_PX-6)+'px">'+pad(h)+':00</div>');
 
-  const tracks = ROOMS.map(r=>{
+  const tracks = roomsFor().map(r=>{
     const lines = [];
     for(let h=1; h<24; h++)
       lines.push('<div class="hline" style="top:'+(h*HOUR_PX)+'px"></div>');
@@ -1608,16 +1619,20 @@ function renderToday(){
         bg=r.fill; ink=r.ink; bd='0';
         label = nameOf(b) + (b.startAt ? ' · '+b.startAt+'~'+b.endAt : '');
       }
-      return '<div class="ev" data-act="admCancel" data-id="'+b.id+'" style="top:'+(b.hour*HOUR_PX+3)+
-        'px;height:'+(HOUR_PX-6)+'px;background:'+bg+';border:'+bd+';color:'+ink+'">'+
+      // 레슨은 실제 시작 분 · 길이대로 놓는다 (10:40 · 30분 → 10:40~11:10 자리)
+      const isL = b.kind==='lesson' && b.lessonAt;
+      const top = isL ? toMin(b.lessonAt)/60*HOUR_PX + 1 : b.hour*HOUR_PX+3;
+      const hgt = isL ? Math.max(18, (b.durMin||LESSON_MIN)/60*HOUR_PX - 2) : HOUR_PX-6;
+      return '<div class="ev" data-act="admCancel" data-id="'+b.id+'" style="top:'+top+
+        'px;height:'+hgt+'px;background:'+bg+';border:'+bd+';color:'+ink+(isL?';z-index:3;padding:2px 9px':'')+'">'+
         (wide
           ? '<div class="row" style="gap:8px;align-items:baseline">'+
               '<div style="font-size:12.5px;line-height:1.25;white-space:nowrap;'+
                 'overflow:hidden;text-overflow:ellipsis">'+esc(label)+'</div>'+
               '<div class="spacer"></div>'+
-              '<div style="font-size:10px;opacity:.8">'+pad(b.hour)+':00</div></div>'
+              '<div style="font-size:10px;opacity:.8">'+(isL?b.lessonAt:pad(b.hour)+':00')+'</div></div>'
           : '<div style="font-size:12px;line-height:1.3">'+esc(label)+'</div>'+
-            '<div style="font-size:10px;opacity:.8">'+pad(b.hour)+':00</div>')+
+            (isL ? '' : '<div style="font-size:10px;opacity:.8">'+pad(b.hour)+':00</div>'))+
         '</div>';
     }).join('');
     const empties = [];
@@ -1646,6 +1661,7 @@ function renderToday(){
     '</div>'+
     '<div class="row" style="margin-top:12px;gap:9px">'+
       stat(cnt,'오늘 예약','')+ stat(cb,'블랙룸','#8FB0D4')+ stat(cw,'화이트룸','#E3CFA6')+
+      stat(dayBookings.filter(b=>b.roomId==='studio'&&b.kind!=='block').length,'합주실','#C9AEE6')+
     '</div>'+
     '<div class="sec"><span>실시간 현황</span>'+
       (isToday?'<span class="rose">지금 '+pad(now.getHours())+':'+pad(now.getMinutes())+'</span>':'<span></span>')+'</div>'+
@@ -1867,7 +1883,28 @@ function noticeForm(id){
 const PLATE_RE = /^([가-힣]{2})?\d{2,3}[가-힣]\d{4}$/;
 function cleanPlate(v){ return String(v||'').replace(/[\s\-·.]/g,''); }
 function savedPlate(){ try{ return localStorage.getItem('rh-plate') || ''; }catch(_){ return ''; } }
-function rememberPlate(v){ try{ localStorage.setItem('rh-plate', v); }catch(_){} }
+function rememberPlate(v){
+  try{
+    localStorage.setItem('rh-plate', v);
+    const list = JSON.parse(localStorage.getItem('rh-plates')||'[]').filter(x=> x!==v);
+    list.unshift(v);
+    localStorage.setItem('rh-plates', JSON.stringify(list.slice(0,8)));
+  }catch(_){}
+}
+function hiddenPlates(){ try{ return JSON.parse(localStorage.getItem('rh-plates-hide')||'[]'); }catch(_){ return []; } }
+/** 내가 쓴 차량번호 — 이 기기 기록 + 지난 주차 등록 기록에서 모은다 (최근 순) */
+async function myPlates(){
+  let local = [];
+  try{ local = JSON.parse(localStorage.getItem('rh-plates')||'[]'); }catch(_){}
+  let logs = [];
+  try{
+    const snap = await getDocs(query(collection(db,'parkingLogs'), where('memberKey','==', ME.key)));
+    logs = snap.docs.map(d=>d.data()).filter(l=> l.ok && l.plate)
+             .sort((a,b)=> (b.at&&b.at.seconds||0) - (a.at&&a.at.seconds||0)).map(l=> l.plate);
+  }catch(_){}
+  const hide = hiddenPlates();
+  return Array.from(new Set(local.concat(logs))).filter(p=> PLATE_RE.test(p) && !hide.includes(p)).slice(0,8);
+}
 function parkLimit(m){ return (m && Number.isFinite(m.parkingDaily)) ? m.parkingDaily : 1; }
 function hhmm(ts){
   const d = ts && ts.toDate ? ts.toDate() : null;
@@ -1940,6 +1977,7 @@ function parkForm(){
         '<input id="pkPlate" value="'+esc(savedPlate())+'" placeholder="12가3456" '+
         'autocomplete="off" autocapitalize="off" spellcheck="false" '+
         'style="font-size:20px;letter-spacing:1px;text-align:center"></div>'+
+      '<div id="pkList" class="plates"></div>'+
       '<div class="sub muted" id="pkMsg" style="margin-top:9px;min-height:18px"></div>'+
       '<div class="acts">'+
         '<button class="btn" id="pkCancel">취소</button>'+
@@ -1951,6 +1989,21 @@ function parkForm(){
   host.querySelector('#pkCancel').onclick = closeModal;
   setTimeout(()=> inp.focus(), 50);
   inp.onkeydown = e=>{ if(e.key==='Enter') go.click(); };
+  const drawPlates = list=>{
+    const box = host.querySelector('#pkList');
+    if(!box) return;
+    box.innerHTML = list.length
+      ? '<div class="sub muted" style="margin:10px 0 7px">내가 썼던 차량 · 누르면 들어가요</div>'+
+        list.map(p=> '<span class="plate"><button data-p="'+esc(p)+'">🚗 '+esc(p)+'</button>'+
+                     '<button class="x" data-x="'+esc(p)+'" aria-label="목록에서 빼기">✕</button></span>').join('')
+      : '';
+    box.querySelectorAll('[data-p]').forEach(b=> b.onclick = ()=>{ inp.value = b.dataset.p; inp.focus(); });
+    box.querySelectorAll('[data-x]').forEach(b=> b.onclick = ()=>{
+      try{ const h = hiddenPlates(); h.push(b.dataset.x); localStorage.setItem('rh-plates-hide', JSON.stringify(h)); }catch(_){}
+      drawPlates(list.filter(p=> p!==b.dataset.x));
+    });
+  };
+  myPlates().then(drawPlates);
   go.onclick = async ()=>{
     if(parkBusy) return;
     const plate = cleanPlate(inp.value);
@@ -1961,6 +2014,7 @@ function parkForm(){
     parkBusy = false;
     if(r.ok){
       rememberPlate(plate);
+      try{ localStorage.setItem('rh-plates-hide', JSON.stringify(hiddenPlates().filter(p=> p!==plate))); }catch(_){}
       closeModal();
       info({ title: r.already ? '이미 등록돼 있어요' : '등록했어요',
              body: '<b>'+esc(plate)+'</b><br>'+esc(r.message||'')+
@@ -2120,10 +2174,11 @@ function subscribeMonitor(){
   if(!isAdmin()) return;
   if(unsubAct) unsubAct();
   if(unsubParkMon) unsubParkMon();
-  unsubAct = onSnapshot(query(collection(db,'activity'), where('day','==', monDay)),
+  const [mA, mZ] = monRange();
+  unsubAct = onSnapshot(query(collection(db,'activity'), where('day','>=', mA), where('day','<=', mZ)),
     s=>{ actDay = s.docs.map(d=>({ id:d.id, ...d.data() })); if(page==='monitor') renderMonitor(); },
     ()=>{ actDay = []; if(page==='monitor') renderMonitor(); });
-  unsubParkMon = onSnapshot(query(collection(db,'parkingLogs'), where('day','==', monDay)),
+  unsubParkMon = onSnapshot(query(collection(db,'parkingLogs'), where('day','>=', mA), where('day','<=', mZ)),
     s=>{ parkMon = s.docs.map(d=>({ id:d.id, ...d.data() })); if(page==='monitor') renderMonitor(); },
     ()=>{});
   if(!unsubPresence){
@@ -2169,10 +2224,16 @@ function actLine(x){
     default:       return { tag:'',       label:x.type, l1: who, l2: esc(x.detail||'') };
   }
 }
+function monRange(){
+  if(monMode !== 'week') return [monDay, monDay];
+  const a = startOfWeek(monDay);
+  return [a, ymd(addDays(parseYmd(a), 6))];
+}
 function renderMonitor(){
   if(!isAdmin()) return;
   const now = Date.now();
-  const isToday = monDay === ymd(new Date());
+  const [mA, mZ] = monRange();
+  const isToday = mZ >= ymd(new Date());
 
   // 접속 중 = 2분 안에 신호가 있었고 '나감'이 아닌 사람
   const live = presence.filter(p=> !p.off && now - tsMs(p.at) < 150000)
@@ -2189,7 +2250,7 @@ function renderMonitor(){
   // 활동 + 주차를 한 줄 시간표로 합친다
   const rows = actDay.map(x=>({ ...x, _src:'act', _ms: tsMs(x.at) }))
     .concat(parkMon.map(x=>({ ...x, _src:'park', type:'park', _ms: tsMs(x.at) })))
-    .sort((a,b)=> b._ms - a._ms);
+    .sort((a,b)=> (b.day||'').localeCompare(a.day||'') || (b._ms - a._ms));
 
   const groupOf = x => x.type==='park' ? 'park'
                      : x.type==='login' ? 'login'
@@ -2202,7 +2263,12 @@ function renderMonitor(){
     .map(([k,l])=> '<button data-act="monFilter" data-f="'+k+'" class="'+(monFilter===k?'on':'')+'">'+
                    l+' <small style="opacity:.7">'+count(k)+'</small></button>').join('');
 
+  let lastDay = '';
   const list = shown.length ? shown.map(x=>{
+    const dayHead = (monMode==='week' && x.day && x.day !== lastDay)
+      ? '<div class="sec" style="margin-top:14px"><span>'+fmtDate(x.day)+'</span><span class="muted">'+
+          shown.filter(y=>y.day===x.day).length+'건</span></div>' : '';
+    if(x.day) lastDay = x.day;
     let line;
     if(x._src === 'park'){
       line = { tag:'park', label: x.ok ? (x.already ? '주차 · 이미 등록' : '주차 등록') : '주차 실패',
@@ -2210,13 +2276,13 @@ function renderMonitor(){
                l2: x.ok ? (x.entryAt ? esc(x.entryAt.slice(11,16))+' 입차' : '') : esc(x.message||'') };
     } else line = actLine(x);
     const t = x._ms ? new Date(x._ms) : null;
-    return '<div class="act">'+
+    return dayHead + '<div class="act">'+
       '<div class="t">'+(t ? pad(t.getHours())+':'+pad(t.getMinutes()) : '—')+'</div>'+
       '<div class="b"><div class="l1"><span class="atag '+line.tag+'">'+esc(line.label)+'</span>'+line.l1+'</div>'+
         (line.l2 ? '<div class="l2">'+line.l2+'</div>' : '')+'</div>'+
       '<button class="xdel" data-act="'+(x._src==='park'?'parkDel':'actDel')+'" data-id="'+x.id+'" aria-label="기록 삭제">✕</button>'+
     '</div>';
-  }).join('') : '<div class="empty">이 날은 기록이 없어요</div>';
+  }).join('') : '<div class="empty">'+(monMode==='week'?'이 주는':'이 날은')+' 기록이 없어요</div>';
 
   document.getElementById('pgMonitor').innerHTML =
     '<div class="row"><div class="h1" style="font-size:19px">기록</div><div class="spacer"></div>'+
@@ -2231,9 +2297,14 @@ function renderMonitor(){
 
     '<div class="row" style="margin-top:22px;gap:8px">'+
       '<button class="btn sm" data-act="monShift" data-n="-1">‹</button>'+
-      '<div class="num" style="flex:1;text-align:center;font-size:15px">'+fmtDate(monDay)+'</div>'+
+      '<div class="num" style="flex:1;text-align:center;font-size:15px">'+
+        (monMode==='week' ? fmtDate(mA)+' – '+fmtDate(mZ).replace(/^\d+월 /, m=> mA.slice(5,7)===mZ.slice(5,7) ? '' : m) : fmtDate(monDay))+'</div>'+
       '<button class="btn sm" data-act="monShift" data-n="1"'+(isToday?' disabled':'')+'>›</button>'+
-      (isToday ? '' : '<button class="btn sm" data-act="monToday">오늘</button>')+
+      (isToday ? '' : '<button class="btn sm" data-act="monToday">'+(monMode==='week'?'이번 주':'오늘')+'</button>')+
+    '</div>'+
+    '<div class="modes" style="margin-top:10px">'+
+      '<button data-act="monMode" data-m="day" class="'+(monMode==='day'?'on':'')+'">하루</button>'+
+      '<button data-act="monMode" data-m="week" class="'+(monMode==='week'?'on':'')+'">한 주</button>'+
     '</div>'+
     '<div class="modes" style="margin-top:12px">'+filters+'</div>'+
     '<div style="margin-top:12px">'+list+'</div>'+
@@ -2397,6 +2468,29 @@ function latestStage(list){
 
 function hmToMin(t){ const [h,m] = String(t||'').split(':').map(Number); return (h||0)*60 + (m||0); }
 /** 시 · 분을 따로 고르는 칸 — 오전/오후 헷갈림 없이 24시간제로, 분은 1분 단위 */
+/** 레슨 시작 — 시 + 10분 단위 분 */
+function lessonPicker(id, val){
+  const [h,m0] = String(val||'16:00').split(':').map(Number);
+  const m = Math.round((m0||0)/10)*10 % 60;
+  let hs='', ms='';
+  for(let i=0;i<24;i++) hs += '<option value="'+i+'"'+(i===h?' selected':'')+'>'+pad(i)+'시</option>';
+  for(let i=0;i<60;i+=10) ms += '<option value="'+i+'"'+(i===m?' selected':'')+'>'+pad(i)+'분</option>';
+  return '<div class="row" style="gap:6px">'+
+    '<select id="'+id+'H" style="flex:1;padding:0 8px">'+hs+'</select>'+
+    '<select id="'+id+'M" style="flex:1;padding:0 8px">'+ms+'</select></div>';
+}
+function durPicker(id, val){
+  return '<select id="'+id+'">'+[30,40,50,60,90].map(n=>
+    '<option value="'+n+'"'+(n===(val||LESSON_MIN)?' selected':'')+'>'+n+'분</option>').join('')+'</select>';
+}
+function readLesson(host, id){
+  return pad(Number(host.querySelector('#'+id+'H').value))+':'+pad(Number(host.querySelector('#'+id+'M').value));
+}
+/** 레슨이 걸치는 시간 칸 수 (10:40 · 30분 → 10시·11시 2칸) */
+function lessonSpan(time, dur){
+  const s = toMin(time), e = s + dur;
+  return Math.ceil(e/60) - Math.floor(s/60);
+}
 function hmPicker(id, val, maxH){
   const [h,m] = String(val||'0:0').split(':').map(Number);
   let hs = '', ms = '';
@@ -2428,7 +2522,7 @@ function myPracticeForm(init, b){
       '<div class="col" style="margin-top:14px">'+
         '<div class="row" style="gap:9px">'+
           '<div style="flex:1"><label for="pfRoom">연습실</label><select id="pfRoom">'+
-            ROOMS.map(r=> '<option value="'+r.id+'"'+(r.id===init.roomId?' selected':'')+'>'+r.name+'</option>').join('')+
+            roomsFor().map(r=> '<option value="'+r.id+'"'+(r.id===init.roomId?' selected':'')+'>'+r.name+'</option>').join('')+
           '</select></div>'+
           '<div style="flex:1.2"><label for="pfDate">날짜</label><input id="pfDate" type="date" value="'+init.date+'"></div>'+
         '</div>'+
@@ -2780,7 +2874,7 @@ function renderStats(){
         (les.length ? '<span class="muted">·</span><span>레슨 '+les.length+'회</span>' : '')+
       '</div></div>';
 
-  const rooms = ROOMS.map(r=>{
+  const rooms = roomsFor().map(r=>{
     const n = fmtH(sumH(list.filter(b=> b.roomId===r.id)));
     const pc = s.hours ? Math.round(Number(n)/s.hours*100) : 0;
     return '<div style="flex:1;min-width:0">'+
@@ -3160,7 +3254,8 @@ async function handle(d){
     case 'parkPing':  parkPing(); break;
     case 'parkDel':   parkDelete(d.id); break;
     case 'actDel':    actDelete(d.id); break;
-    case 'monShift':  monDay = ymd(addDays(parseYmd(monDay), Number(d.n))); subscribeMonitor(); renderMonitor(); break;
+    case 'monShift':  monDay = ymd(addDays(parseYmd(monDay), Number(d.n)*(monMode==='week'?7:1))); subscribeMonitor(); renderMonitor(); break;
+    case 'monMode':   monMode = d.m; subscribeMonitor(); renderMonitor(); break;
     case 'monToday':  monDay = ymd(new Date()); subscribeMonitor(); renderMonitor(); break;
     case 'monFilter': monFilter = d.f; renderMonitor(); break;
     case 'openExternal': openExternal(); break;
@@ -3315,6 +3410,10 @@ function admSlot(roomId, hour){
 
         '<div style="margin-top:4px"><label for="admWho">회원 선택</label>'+
           '<select id="admWho"><option value="">— 선택 —</option>'+opts+'</select></div>'+
+        '<div class="row" style="gap:8px;align-items:flex-end">'+
+          '<div style="flex:1.4"><label>레슨 시작</label>'+lessonPicker('alT', pad(hour)+':00')+'</div>'+
+          '<div style="flex:1"><label for="alDur">길이</label>'+durPicker('alDur')+'</div>'+
+        '</div>'+
         '<div class="row" style="gap:8px">'+
           '<button class="btn" style="flex:1;height:46px" id="admAdd">회원 예약</button>'+
           '<button class="btn" style="flex:1;height:46px" id="admLesson">레슨으로 잡기</button>'+
@@ -3351,10 +3450,30 @@ function admSlot(roomId, hour){
     toast(use ? '예약 추가 · 연습권 1시간 차감' : '예약을 추가했어요 (연습권 차감 없음)');
   };
   host.querySelector('#admLesson').onclick = async ()=>{
-    const mid = host.querySelector('#admWho').value;
+    const mid  = host.querySelector('#admWho').value || myMid();
+    const time = readLesson(host, 'alT');
+    const dur  = Number(host.querySelector('#alDur').value) || LESSON_MIN;
+    const h0   = Math.floor(toMin(time)/60);
     closeModal();
-    await writeSlot(roomId, hour, { kind:'lesson', memberId: mid || myMid() });
-    toast('레슨 일정을 잡았어요');
+    if(h0 !== hour){
+      const snap = await getDoc(doc(db,'bookings', bookingId(roomId, selDate, h0)));
+      if(snap.exists()){ toast(pad(h0)+'시 칸은 이미 차 있어요'); return; }
+    }
+    const savedHour = hour; hour = h0;
+    await writeSlot(roomId, h0, { kind:'lesson', memberId: mid, lessonAt: time, durMin: dur });
+    // 다음 시간으로 넘어가는 레슨은 그 칸도 잡아 둔다 (레슨 뒤 연습처럼 연습권 차감 없음)
+    const span = lessonSpan(time, dur);
+    for(let k=1;k<span;k++){
+      const h = h0 + k; if(h > 23) break;
+      const id = bookingId(roomId, selDate, h);
+      const snap = await getDoc(doc(db,'bookings',id));
+      if(!snap.exists()) await setDoc(doc(db,'bookings',id), {
+        roomId, roomName: roomOf(roomId).name, date: selDate, hour: h,
+        memberId: mid, kind:'practice', afterLesson:true, usesCredit:false,
+        addedByAdmin:true, createdAt: serverTimestamp() });
+    }
+    hour = savedHour;
+    toast('레슨 '+time+' ~ '+toHM(toMin(time)+dur)+' 잡았어요');
   };
 }
 /** 관리자가 '차감함'을 골랐을 때만 연습권을 1시간 깎는다 */
@@ -3540,12 +3659,14 @@ function planLessons(key){
         '<div class="row" style="gap:9px">'+
           '<div style="flex:1.3"><label for="plDate">첫 레슨 날짜</label>'+
             '<input id="plDate" type="date" value="'+ymd(d0)+'"></div>'+
-          '<div style="flex:1"><label for="plTime">시각</label>'+
-            '<input id="plTime" type="time" value="'+esc(defTime)+'"></div>'+
+        '</div>'+
+        '<div class="row" style="gap:9px">'+
+          '<div style="flex:1.4"><label>시작 (10분 단위)</label>'+lessonPicker('plT', defTime)+'</div>'+
+          '<div style="flex:1"><label for="plDur">길이</label>'+durPicker('plDur', m.lessonDur)+'</div>'+
         '</div>'+
         '<div class="row" style="gap:9px">'+
           '<div style="flex:1"><label for="plRoom">연습실</label>'+
-            '<select id="plRoom">'+ROOMS.map(r=>
+            '<select id="plRoom">'+roomsFor().map(r=>
               '<option value="'+r.id+'">'+r.name+'</option>').join('')+'</select></div>'+
           '<div style="flex:1"><label for="plCount">횟수</label>'+
             '<input id="plCount" type="number" min="1" max="12" value="'+quota+'"></div>'+
@@ -3565,7 +3686,7 @@ function planLessons(key){
             '</select></div>'+
         '</div>'+
         '<div class="sub muted" style="font-size:11px;line-height:1.6">'+
-          '레슨 '+LESSON_MIN+'분이 끝난 뒤에도 그 자리에서 연습할 수 있도록 '+
+          '레슨이 끝난 뒤에도 그 자리에서 연습할 수 있도록 '+
           '<b>연습실을 통째로 확보</b>합니다. 이 시간은 <b>연습권이 차감되지 않습니다.</b><br>'+
           '예) 22:30 레슨 · 2시간 확보 → 22시·23시 칸을 잡습니다.<br>'+
           '이미 찬 시간은 건너뜁니다.</div>'+
@@ -3578,11 +3699,12 @@ function planLessons(key){
   host.querySelector('#plCancel').onclick = closeModal;
   host.querySelector('#plSave').onclick = async ()=>{
     const date  = host.querySelector('#plDate').value;
-    const time  = host.querySelector('#plTime').value;
+    const time  = readLesson(host, 'plT');
+    const dur   = Number(host.querySelector('#plDur').value) || LESSON_MIN;
     const room  = host.querySelector('#plRoom').value;
     const count = Math.max(1, Math.min(12, Number(host.querySelector('#plCount').value)||quota));
     const every = Number(host.querySelector('#plEvery').value) || 7;
-    const hold  = Math.max(1, Math.min(4, Number(host.querySelector('#plHold').value)||1));
+    const hold  = Math.max(lessonSpan(time, dur), Math.min(4, Number(host.querySelector('#plHold').value)||1));
     if(!date || !time){ toast('날짜와 시각을 입력해 주세요'); return; }
     closeModal();
 
@@ -3606,7 +3728,7 @@ function planLessons(key){
             roomId:room, roomName:r.name, date:ds, hour:h,
             memberId: (m.mid||m.key),
             kind: isLesson ? 'lesson' : 'practice',
-            ...(isLesson ? { lessonAt: time, durMin: LESSON_MIN }
+            ...(isLesson ? { lessonAt: time, durMin: dur }
                          : { afterLesson: true, usesCredit: false }),
             addedByAdmin:true, createdAt: serverTimestamp()
           });
@@ -3620,7 +3742,7 @@ function planLessons(key){
                                 detail:'레슨 '+made+'회 일정 등록 · '+time });
     info({ title: made ? '레슨 일정을 '+made+'회 잡았어요' : '잡은 일정이 없어요',
       body: esc(m.name||'회원')+' · '+r.name+'<br>'+
-        time+' ~ '+toHM(toMin(time)+LESSON_MIN)+' 레슨 · 연습실 '+hold+'시간 확보'+
+        time+' ~ '+toHM(toMin(time)+dur)+' 레슨 · 연습실 '+hold+'시간 확보'+
         (skipped.length
           ? '<br><br><span class="rose">이미 차 있어 건너뛴 날</span><br>'+
             '<span class="muted">'+skipped.map(esc).join('<br>')+'</span>'
@@ -3642,12 +3764,14 @@ function moveBooking(id){
         '<div class="row" style="gap:9px">'+
           '<div style="flex:1.3"><label for="mvDate">바꿀 날짜</label>'+
             '<input id="mvDate" type="date" value="'+esc(b.date)+'"></div>'+
-          '<div style="flex:1"><label for="mvTime">시각</label>'+
-            '<input id="mvTime" type="time" value="'+
-            esc(b.lessonAt || (pad(b.hour)+':00'))+'"></div>'+
+        '</div>'+
+        '<div class="row" style="gap:9px">'+
+          '<div style="flex:1.4"><label>시각'+(b.kind==='lesson'?' (10분 단위)':'')+'</label>'+
+            lessonPicker('mvT', b.lessonAt || (pad(b.hour)+':00'))+'</div>'+
+          (b.kind==='lesson' ? '<div style="flex:1"><label for="mvDur">길이</label>'+durPicker('mvDur', b.durMin)+'</div>' : '')+
         '</div>'+
         '<div><label for="mvRoom">연습실</label>'+
-          '<select id="mvRoom">'+ROOMS.map(r=>
+          '<select id="mvRoom">'+roomsFor().map(r=>
             '<option value="'+r.id+'"'+(r.id===b.roomId?' selected':'')+'>'+
             r.name+'</option>').join('')+'</select></div>'+
         '<div class="sub muted" style="font-size:11px;line-height:1.6">'+
@@ -3662,14 +3786,15 @@ function moveBooking(id){
   host.querySelector('#mvCancel').onclick = closeModal;
   host.querySelector('#mvSave').onclick = async ()=>{
     const date = host.querySelector('#mvDate').value;
-    const time = host.querySelector('#mvTime').value;
+    const time = readLesson(host, 'mvT');
     const room = host.querySelector('#mvRoom').value;
+    const dur  = host.querySelector('#mvDur') ? Number(host.querySelector('#mvDur').value) : (b.durMin||LESSON_MIN);
     if(!date || !time){ toast('날짜와 시각을 입력해 주세요'); return; }
     const hour = Math.floor(toMin(time)/60);
     const nid = bookingId(room, date, hour);
     closeModal();
     const lesson = (b.kind === 'lesson');
-    if(nid === b.id && (!lesson || time === (b.lessonAt||pad(b.hour)+':00'))){
+    if(nid === b.id && (!lesson || (time === (b.lessonAt||pad(b.hour)+':00') && dur === (b.durMin||LESSON_MIN)))){
       toast('바뀐 게 없어요'); return;
     }
     try{
@@ -3681,7 +3806,7 @@ function moveBooking(id){
       await setDoc(doc(db,'bookings',nid), {
         roomId:room, roomName:r.name, date, hour,
         memberId:b.memberId, kind:b.kind||'lesson',
-        ...(lesson ? { lessonAt: time, durMin: b.durMin || LESSON_MIN } : {}),
+        ...(lesson ? { lessonAt: time, durMin: dur } : {}),
         ...(b.afterLesson ? { afterLesson:true, usesCredit:false } : {}),
         ...(typeof b.usesCredit === 'boolean' ? { usesCredit: b.usesCredit } : {}),
         addedByAdmin:true, createdAt: serverTimestamp()

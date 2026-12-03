@@ -275,7 +275,7 @@ body::before{content:'';position:fixed;inset:-25%;z-index:-1;pointer-events:none
   <div class="ft">
     <div class="slogan">드러머는 연습으로 만들어집니다</div>
     <div class="sp"></div>
-    <div class="keys">ACOUSTIC · TRAINING · REPEAT · <span id="ver">v26</span></div>
+    <div class="keys">ACOUSTIC · TRAINING · REPEAT · <span id="ver">v27</span></div>
   </div>
 </div>
 
@@ -387,11 +387,11 @@ function subscribe(){
 
   unsub = onSnapshot(
     query(collection(db,'bookings'), where('date','==',today)),
-    s=>{ items = s.docs.map(d=>d.data()); paint(); }
+    s=>{ items = s.docs.map(d=>d.data()).filter(b=> ROOMS.some(r=>r.id===b.roomId)); paint(); }
   );
   unsubWeek = onSnapshot(
     query(collection(db,'bookings'), where('date','>=',weekStart), where('date','<=',wEnd)),
-    s=>{ weekItems = s.docs.map(d=>d.data()); paint(); }
+    s=>{ weekItems = s.docs.map(d=>d.data()).filter(b=> ROOMS.some(r=>r.id===b.roomId)); paint(); }
   );
 }
 
