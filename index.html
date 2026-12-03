@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- v28 (2026-12-03): 관제탑 접속 통계 — 넓은 화면은 왼쪽 메뉴 맨 아래, 좁은 화면은 위쪽 띠(로그아웃 옆)(관제탑 주인에게만), 떠 있는 단추 숨김(data-menu) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -464,6 +465,13 @@ textarea:focus{outline:none;border-color:var(--black-room)}
 .keys{font-family:var(--f-head);font-size:11px;letter-spacing:2px;color:var(--red);margin-top:8px}
 a{color:var(--red-l)}
 </style>
+<style id="hc-menu-css">/* 관제탑 접속 통계 자리 (2026-12-03): 관제탑 주인에게만 보임 · 인쇄 때 숨김 · 글자 줄바꿈 안 함 */
+html:not(.hc-owner) [data-hc-menu],html:not(.hc-owner) .hc-only{display:none!important}
+[data-hc-menu]{white-space:nowrap}
+@media print{[data-hc-menu],.hc-only{display:none!important}}
+.nav .hc-navstat{display:none!important}
+@media(min-width:1100px){html.hc-owner #scApp .nav .hc-navstat{display:flex!important;margin-top:auto}#scApp .topbar .hc-topstat{display:none!important}}
+</style>
 </head>
 <body>
 
@@ -534,6 +542,7 @@ a{color:var(--red-l)}
     <div class="spacer"></div>
     <button class="chip ver" id="tagVer" title="업데이트 내역"></button>
     <span class="chip on hide" id="tagAdmin">관리자</span>
+    <button class="chip hc-topstat" type="button" data-hc-menu>접속 통계</button>
     <button class="chip" id="btnLogout">로그아웃</button>
   </div>
 
@@ -597,7 +606,7 @@ const LESSON_TERM    = 4;   // 한 기수에 들어가는 레슨 횟수
 const BOOK_AHEAD_DAYS = 14; // 예약 가능 기간
 const LESSON_QUOTA    = 4;  // 월 기본 레슨 횟수
 const LESSON_FEE      = 100000; // 월 기본 레슨비
-const APP_VERSION     = 'v27 · 2026-12-03';
+const APP_VERSION     = 'v28 · 2026-12-03';
 /** 업데이트 내역 — 위쪽 버전 표시를 누르면 보인다 (최신이 맨 위) */
 const CHANGELOG = [
   ['v27','2026-12-03',['레슨 시작을 10분 단위로 · 길이 30~60분','주차 등록 때 내가 쓴 차량번호 목록','기록을 주 단위로 보기','복층 합주(녹음)실 추가 (관리자 전용)','폰·패드·PC 화면 배치 다듬기']],
@@ -968,7 +977,8 @@ function buildNav(){
     '<div class="navbrand"><img src="logo.png" alt="">'+
       '<div class="wordmark">Rhythm House</div></div>'+
     tabs.map(([k,label])=>
-      '<button data-go="'+k+'">'+svg(k)+'<span>'+label+'</span></button>').join('');
+      '<button data-go="'+k+'">'+svg(k)+'<span>'+label+'</span></button>').join('') +
+    '<button type="button" class="hc-navstat" data-hc-menu>'+svg('stats')+'<span>접속 통계</span></button>';
   document.getElementById('nav').querySelectorAll('[data-go]').forEach(b=>{
     b.onclick = ()=> go(b.dataset.go);
   });
@@ -4167,6 +4177,6 @@ setInterval(()=>{
   if(ME && (page==='home' || page==='today')) render();
 }, 5000);
 </script>
-<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="rhythm-house" defer></script>
+<script src="https://artist4rhythm-hub.github.io/hyunwoo-control/connect.js" data-app="rhythm-house" data-menu defer></script>
 </body>
 </html>
